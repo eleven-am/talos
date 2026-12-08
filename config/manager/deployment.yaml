@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: talos-operator
+  namespace: talos-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: talos-operator
+  template:
+    metadata:
+      labels:
+        app: talos-operator
+    spec:
+      serviceAccountName: talos-operator
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: manager
+          image: zot.maix.ovh/talos-operator:0.1.0
+          args:
+            - --enable-mail=true
+          env:
+            - name: USESEND_ADMIN_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: talos-operator-secrets
+                  key: USESEND_ADMIN_API_KEY
+            - name: CLOUDFLARE_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: talos-operator-secrets
+                  key: CLOUDFLARE_API_TOKEN
+          ports:
+            - name: probes
+              containerPort: 8081
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: probes
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: probes
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
