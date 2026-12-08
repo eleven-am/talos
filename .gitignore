@@ -1,4 +1,3 @@
-memory/
 bin/
 *.test
 cover.out
