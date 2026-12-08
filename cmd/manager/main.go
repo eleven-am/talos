@@ -30,7 +30,7 @@ type options struct {
 func main() {
 	var opts options
 	flag.BoolVar(&opts.enableMail, "enable-mail", true, "run the EmailSender operator")
-	flag.StringVar(&opts.useSendURL, "usesend-url", usesend.DefaultURL, "useSend base URL, also written into app secrets")
+	flag.StringVar(&opts.useSendURL, "usesend-url", usesend.DefaultURL, "useSend base URL")
 	flag.StringVar(&opts.probeAddress, "health-probe-bind-address", ":8081", "health probe address")
 	flag.StringVar(&opts.metricsAddress, "metrics-bind-address", "0", "metrics address, 0 disables")
 	zapOptions := zap.Options{}
@@ -87,7 +87,6 @@ func setupMail(mgr ctrl.Manager, useSendURL string) error {
 	return (&controller.EmailSenderReconciler{
 		Client:         mgr.GetClient(),
 		Domains:        domains,
-		UseSendURL:     useSendURL,
 		PendingRequeue: time.Minute,
 		ReadyRequeue:   10 * time.Minute,
 	}).SetupWithManager(mgr)

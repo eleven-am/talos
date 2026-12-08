@@ -8,10 +8,7 @@ Kubernetes operators for the Talos homelab cluster. One manager binary runs ever
 
 ## EmailSender
 
-Gives an app a verified sending domain in useSend and a ready-to-use Secret.
-
-1. In the useSend dashboard, create an API key limited to the app's domain and store it in Infisical.
-2. Sync it into the app's namespace (an `InfisicalStaticSecret`), then declare:
+Keeps a sending domain registered in useSend, published in Cloudflare and verified. Apps keep their own useSend key and choose any `name@domain` sender address on a verified domain.
 
 ```yaml
 apiVersion: mail.maix.ovh/v1
@@ -21,13 +18,10 @@ metadata:
   namespace: hermes
 spec:
   domain: hermes.maix.ovh
-  from: "Hermes <noreply@hermes.maix.ovh>"
-  apiKeySecretRef:
-    name: hermes-usesend   # key defaults to API_KEY
   deletionPolicy: Retain    # or Delete
 ```
 
-The operator registers the domain in useSend, publishes its MX/TXT records in Cloudflare (never overwriting a different record, keeping any existing DMARC), requests verification every minute until useSend reports it verified, then writes Secret `hermes-email` with `USESEND_URL`, `USESEND_API_KEY`, `EMAIL_FROM` and `EMAIL_DOMAIN`.
+The operator registers the domain in useSend, publishes its MX/TXT records in Cloudflare (never overwriting a different record, keeping any existing DMARC) and requests verification every minute until useSend reports it verified. Existing domains are adopted as they are.
 
 ```
 kubectl get es -A
@@ -35,9 +29,7 @@ NAME     DOMAIN            VERIFIED   READY
 hermes   hermes.maix.ovh   True       True
 ```
 
-`apiKeySecretRef` is optional. Without it the operator only manages the domain (registered, DNS published, verified; Ready reason `DomainReady`) and writes no Secret, which suits apps that already hold their own key. Removing the reference later deletes the Secret the operator had written.
-
-Deleting the EmailSender deletes its Secret. With `deletionPolicy: Delete` it also removes the useSend domain and its DNS records, unless another EmailSender uses the same domain. `spec.domain` cannot be changed; create a new EmailSender instead.
+With `deletionPolicy: Delete`, deleting the EmailSender removes the useSend domain and its DNS records, unless another EmailSender uses the same domain. `spec.domain` cannot be changed; create a new EmailSender instead.
 
 ## usesend-domain CLI
 

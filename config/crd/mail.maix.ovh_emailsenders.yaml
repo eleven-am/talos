@@ -52,17 +52,6 @@ spec:
             type: object
           spec:
             properties:
-              apiKeySecretRef:
-                properties:
-                  key:
-                    default: API_KEY
-                    type: string
-                  name:
-                    minLength: 1
-                    type: string
-                required:
-                - name
-                type: object
               deletionPolicy:
                 default: Retain
                 enum:
@@ -75,12 +64,8 @@ spec:
                 x-kubernetes-validations:
                 - message: domain is immutable; create a new EmailSender instead
                   rule: self == oldSelf
-              from:
-                minLength: 3
-                type: string
             required:
             - domain
-            - from
             type: object
           status:
             properties:
