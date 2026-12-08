@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/eleven-am/talos/internal/mail/cloudflare"
 	"github.com/eleven-am/talos/internal/mail/dnsplan"
@@ -33,12 +32,11 @@ func useSendDomain(name string) usesend.Domain {
 
 type fakeUseSend struct {
 	domains     map[int]*usesend.Domain
-	statuses    []usesend.Status
 	verifyCalls int
 }
 
-func newFakeUseSend(statuses ...usesend.Status) *fakeUseSend {
-	return &fakeUseSend{domains: map[int]*usesend.Domain{}, statuses: statuses}
+func newFakeUseSend() *fakeUseSend {
+	return &fakeUseSend{domains: map[int]*usesend.Domain{}}
 }
 
 func (f *fakeUseSend) FindDomain(_ context.Context, name string) (*usesend.Domain, error) {
@@ -60,9 +58,6 @@ func (f *fakeUseSend) GetDomain(_ context.Context, id int) (*usesend.Domain, err
 	d, ok := f.domains[id]
 	if !ok {
 		return nil, &usesend.APIError{Code: 404}
-	}
-	if f.verifyCalls > 0 && len(f.statuses) > 0 {
-		d.Status, f.statuses = f.statuses[0], f.statuses[1:]
 	}
 	copied := *d
 	return &copied, nil
@@ -132,9 +127,7 @@ func (f *fakeDNS) Delete(_ context.Context, _ cloudflare.Zone, id string) error 
 }
 
 func newProvisioner(u *fakeUseSend, d *fakeDNS) *Provisioner {
-	p := New(u, d)
-	p.sleep = func(context.Context, time.Duration) error { return nil }
-	return p
+	return New(u, d)
 }
 
 func sameRecords(t *testing.T, got, want []dnsplan.Record) {
@@ -161,39 +154,32 @@ func TestRequiredRecordsAreMadeAbsoluteAgainstTheZone(t *testing.T) {
 	}
 }
 
-func TestEnsurePublishesRecordsAndVerifyAndWaitSucceeds(t *testing.T) {
-	u, d := newFakeUseSend(usesend.StatusPending, usesend.StatusSuccess), newFakeDNS(dmarc)
-	p := newProvisioner(u, d)
-	ensured, err := p.Ensure(context.Background(), "app.maix.ovh")
+func TestEnsurePublishesMissingRecords(t *testing.T) {
+	u, d := newFakeUseSend(), newFakeDNS(dmarc)
+	ensured, err := newProvisioner(u, d).Ensure(context.Background(), "app.maix.ovh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	sameRecords(t, ensured.Created, []dnsplan.Record{mx, dkim, spf})
+	sameRecords(t, ensured.Kept, []dnsplan.Record{dmarc})
 	sameRecords(t, d.values(), []dnsplan.Record{dmarc, mx, dkim, spf})
-	result, err := p.VerifyAndWait(context.Background(), ensured.Domain.ID, time.Second, time.Hour)
-	if err != nil || result != Verified || u.verifyCalls != 1 {
-		t.Fatalf("result=%v err=%v verifyCalls=%d", result, err, u.verifyCalls)
-	}
 }
 
-func TestVerifyAndWaitReportsFailedVerification(t *testing.T) {
-	u := newFakeUseSend(usesend.StatusPending, usesend.StatusFailed)
-	p := newProvisioner(u, newFakeDNS())
-	ensured, _ := p.Ensure(context.Background(), "app.maix.ovh")
-	if result, _ := p.VerifyAndWait(context.Background(), ensured.Domain.ID, time.Second, time.Hour); result != VerificationFailed {
-		t.Fatalf("result = %v", result)
+func TestEnsureTwiceCreatesNothingTheSecondTime(t *testing.T) {
+	u, d := newFakeUseSend(), newFakeDNS(dmarc)
+	p := newProvisioner(u, d)
+	if _, err := p.Ensure(context.Background(), "app.maix.ovh"); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestStaleFailedStatusOnFirstPollDoesNotEndVerification(t *testing.T) {
-	u := newFakeUseSend(usesend.StatusFailed, usesend.StatusPending, usesend.StatusSuccess)
-	p := newProvisioner(u, newFakeDNS())
-	ensured, _ := p.Ensure(context.Background(), "app.maix.ovh")
-	if result, _ := p.VerifyAndWait(context.Background(), ensured.Domain.ID, time.Second, time.Hour); result != Verified {
-		t.Fatalf("result = %v", result)
+	again, err := p.Ensure(context.Background(), "app.maix.ovh")
+	if err != nil {
+		t.Fatal(err)
 	}
+	if len(again.Created) != 0 || len(u.domains) != 1 {
+		t.Fatalf("second ensure created %v, domains %d", again.Created, len(u.domains))
+	}
+	sameRecords(t, d.values(), []dnsplan.Record{dmarc, mx, dkim, spf})
 }
-
 func TestEnsureWithConflictChangesNoDNS(t *testing.T) {
 	foreign := dnsplan.Record{Type: "MX", Name: mx.Name, Content: "inbound.example.net", Priority: 10}
 	u, d := newFakeUseSend(), newFakeDNS(foreign)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"sort"
-	"time"
 
 	"github.com/eleven-am/talos/internal/mail/cloudflare"
 	"github.com/eleven-am/talos/internal/mail/dnsplan"
@@ -26,15 +25,6 @@ type DNSProvider interface {
 	Delete(ctx context.Context, zone cloudflare.Zone, recordID string) error
 }
 
-type Verification int
-
-const (
-	VerificationUnknown Verification = iota
-	Verified
-	VerificationFailed
-	VerificationTimedOut
-)
-
 type Ensured struct {
 	Domain  usesend.Domain
 	Created []dnsplan.Record
@@ -50,11 +40,10 @@ type Removed struct {
 type Provisioner struct {
 	domains DomainAPI
 	dns     DNSProvider
-	sleep   func(context.Context, time.Duration) error
 }
 
 func New(domains DomainAPI, dns DNSProvider) *Provisioner {
-	return &Provisioner{domains: domains, dns: dns, sleep: sleepContext}
+	return &Provisioner{domains: domains, dns: dns}
 }
 
 func (p *Provisioner) Ensure(ctx context.Context, name string) (Ensured, error) {
@@ -84,30 +73,6 @@ func (p *Provisioner) Ensure(ctx context.Context, name string) (Ensured, error) 
 
 func (p *Provisioner) RequestVerification(ctx context.Context, id int) error {
 	return p.domains.VerifyDomain(ctx, id)
-}
-
-func (p *Provisioner) VerifyAndWait(ctx context.Context, id int, poll, timeout time.Duration) (Verification, error) {
-	if err := p.RequestVerification(ctx, id); err != nil {
-		return VerificationUnknown, err
-	}
-	deadline := time.Now().Add(timeout)
-	for firstPoll := true; ; firstPoll = false {
-		domain, err := p.domains.GetDomain(ctx, id)
-		if err != nil {
-			return VerificationUnknown, err
-		}
-		switch {
-		case domain.Status == usesend.StatusSuccess:
-			return Verified, nil
-		case domain.Status == usesend.StatusFailed && !firstPoll:
-			return VerificationFailed, nil
-		case !time.Now().Before(deadline):
-			return VerificationTimedOut, nil
-		}
-		if err := p.sleep(ctx, poll); err != nil {
-			return VerificationUnknown, err
-		}
-	}
 }
 
 func (p *Provisioner) Remove(ctx context.Context, name string) (Removed, error) {
@@ -205,15 +170,4 @@ func uniqueNames(records []dnsplan.Record) []string {
 	}
 	sort.Strings(names)
 	return names
-}
-
-func sleepContext(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
 }

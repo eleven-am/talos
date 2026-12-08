@@ -31,16 +31,6 @@ hermes   hermes.maix.ovh   True       True
 
 With `deletionPolicy: Delete`, deleting the EmailSender removes the useSend domain and its DNS records, unless another EmailSender uses the same domain. `spec.domain` cannot be changed; create a new EmailSender instead.
 
-## usesend-domain CLI
-
-The same provisioning logic for one-off use from a Mac (reads secrets from Infisical via the `infisical-client-secret` keychain entry):
-
-```
-go install ./cmd/usesend-domain
-usesend-domain add app.maix.ovh      # exit 0 verified, 2 not verified, 1 error
-usesend-domain remove app.maix.ovh
-```
-
 ## Development
 
 ```
