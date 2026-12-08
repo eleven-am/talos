@@ -20,7 +20,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: manager
-          image: zot.maix.ovh/talos-operator:0.1.0
+          image: zot.maix.ovh/talos-operator:0.1.1
           args:
             - --enable-mail=true
           env:

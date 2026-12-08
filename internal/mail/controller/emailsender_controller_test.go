@@ -60,7 +60,7 @@ func sender(name, domain string, policy mailv1.DeletionPolicy) *mailv1.EmailSend
 		Spec: mailv1.EmailSenderSpec{
 			Domain:          domain,
 			From:            "Hermes <noreply@" + domain + ">",
-			APIKeySecretRef: mailv1.SecretKeyRef{Name: "hermes-usesend", Key: "API_KEY"},
+			APIKeySecretRef: &mailv1.SecretKeyRef{Name: "hermes-usesend", Key: "API_KEY"},
 			DeletionPolicy:  policy,
 		},
 	}
@@ -285,5 +285,63 @@ func TestExistingUnmanagedSecretIsNotTakenOver(t *testing.T) {
 	}
 	if string(secret.Data["MINE"]) != "keep me" || len(secret.OwnerReferences) != 0 {
 		t.Fatalf("foreign secret was modified: %+v", secret)
+	}
+}
+
+func domainOnly(name, domain string) *mailv1.EmailSender {
+	s := sender(name, domain, mailv1.DeletionPolicyRetain)
+	s.Spec.APIKeySecretRef = nil
+	return s
+}
+
+func TestDomainOnlySenderBecomesReadyWithoutAnAppSecret(t *testing.T) {
+	domains := &fakeDomains{status: usesend.StatusSuccess}
+	r, c := setup(t, domains, domainOnly("forseti", "forseti.maix.ovh"))
+
+	result := reconcile(t, r, "forseti")
+
+	s := fetch(t, c, "forseti")
+	requireCondition(t, s, mailv1.ConditionReady, metav1.ConditionTrue, "DomainReady")
+	requireCondition(t, s, mailv1.ConditionDomainVerified, metav1.ConditionTrue, "Verified")
+	var secret corev1.Secret
+	err := c.Get(context.Background(), types.NamespacedName{Namespace: namespace, Name: "forseti-email"}, &secret)
+	if !apierrors.IsNotFound(err) {
+		t.Fatalf("secret lookup err = %v", err)
+	}
+	if len(domains.ensured) != 1 || result.RequeueAfter != ready {
+		t.Fatalf("ensured=%v requeue=%v", domains.ensured, result.RequeueAfter)
+	}
+}
+
+func TestRemovingTheKeyReferenceDeletesTheAppSecret(t *testing.T) {
+	domains := &fakeDomains{status: usesend.StatusSuccess}
+	r, c := setup(t, domains, sender("hermes", "hermes.maix.ovh", ""), apiKeySecret())
+	reconcile(t, r, "hermes")
+
+	s := fetch(t, c, "hermes")
+	s.Spec.APIKeySecretRef = nil
+	if err := c.Update(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	reconcile(t, r, "hermes")
+
+	var secret corev1.Secret
+	err := c.Get(context.Background(), types.NamespacedName{Namespace: namespace, Name: "hermes-email"}, &secret)
+	if !apierrors.IsNotFound(err) {
+		t.Fatalf("expected hermes-email to be deleted, err = %v", err)
+	}
+	requireCondition(t, fetch(t, c, "hermes"), mailv1.ConditionReady, metav1.ConditionTrue, "DomainReady")
+}
+
+func TestDomainOnlySenderLeavesAnUnmanagedSecretAlone(t *testing.T) {
+	foreign := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "forseti-email", Namespace: namespace},
+		Data:       map[string][]byte{"MINE": []byte("keep me")},
+	}
+	r, c := setup(t, &fakeDomains{status: usesend.StatusSuccess}, domainOnly("forseti", "forseti.maix.ovh"), foreign)
+	reconcile(t, r, "forseti")
+	var secret corev1.Secret
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: namespace, Name: "forseti-email"}, &secret); err != nil {
+		t.Fatalf("unmanaged secret was deleted: %v", err)
 	}
 }

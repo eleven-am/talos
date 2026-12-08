@@ -79,7 +79,6 @@ spec:
                 minLength: 3
                 type: string
             required:
-            - apiKeySecretRef
             - domain
             - from
             type: object

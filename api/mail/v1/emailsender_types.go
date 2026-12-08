@@ -29,8 +29,9 @@ type EmailSenderSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="domain is immutable; create a new EmailSender instead"
 	Domain string `json:"domain"`
 	// +kubebuilder:validation:MinLength=3
-	From            string       `json:"from"`
-	APIKeySecretRef SecretKeyRef `json:"apiKeySecretRef"`
+	From string `json:"from"`
+	// +optional
+	APIKeySecretRef *SecretKeyRef `json:"apiKeySecretRef,omitempty"`
 	// +kubebuilder:validation:Enum=Retain;Delete
 	// +kubebuilder:default=Retain
 	// +optional
@@ -65,8 +66,12 @@ func (e *EmailSender) SecretName() string {
 	return e.Name + "-email"
 }
 
+func (e *EmailSender) WantsAppSecret() bool {
+	return e.Spec.APIKeySecretRef != nil
+}
+
 func (e *EmailSender) APIKeyField() string {
-	if e.Spec.APIKeySecretRef.Key == "" {
+	if e.Spec.APIKeySecretRef == nil || e.Spec.APIKeySecretRef.Key == "" {
 		return "API_KEY"
 	}
 	return e.Spec.APIKeySecretRef.Key

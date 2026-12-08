@@ -35,6 +35,8 @@ NAME     DOMAIN            VERIFIED   READY
 hermes   hermes.maix.ovh   True       True
 ```
 
+`apiKeySecretRef` is optional. Without it the operator only manages the domain (registered, DNS published, verified; Ready reason `DomainReady`) and writes no Secret, which suits apps that already hold their own key. Removing the reference later deletes the Secret the operator had written.
+
 Deleting the EmailSender deletes its Secret. With `deletionPolicy: Delete` it also removes the useSend domain and its DNS records, unless another EmailSender uses the same domain. `spec.domain` cannot be changed; create a new EmailSender instead.
 
 ## usesend-domain CLI

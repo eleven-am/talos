@@ -78,9 +78,13 @@ func (r *EmailSenderReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 }
 
 func (r *EmailSenderReconciler) provision(ctx context.Context, sender *mailv1.EmailSender) (outcome, error) {
-	apiKey, err := r.apiKey(ctx, sender)
-	if err != nil {
-		return r.blocked("MissingAPIKey", err), nil
+	var apiKey string
+	if sender.WantsAppSecret() {
+		key, err := r.apiKey(ctx, sender)
+		if err != nil {
+			return r.blocked("MissingAPIKey", err), nil
+		}
+		apiKey = key
 	}
 
 	ensured, err := r.Domains.Ensure(ctx, sender.Spec.Domain)
@@ -97,6 +101,13 @@ func (r *EmailSenderReconciler) provision(ctx context.Context, sender *mailv1.Em
 			return outcome{}, fmt.Errorf("request verification of %s: %w", sender.Spec.Domain, err)
 		}
 		return r.awaitingVerification(ensured), nil
+	}
+
+	if !sender.WantsAppSecret() {
+		if err := r.deleteManagedSecret(ctx, sender); err != nil {
+			return outcome{}, fmt.Errorf("delete secret %s: %w", sender.SecretName(), err)
+		}
+		return r.domainReady(), nil
 	}
 
 	err = r.writeSecret(ctx, sender, apiKey)
@@ -138,6 +149,18 @@ func (r *EmailSenderReconciler) writeSecret(ctx context.Context, sender *mailv1.
 		return controllerutil.SetControllerReference(sender, secret, r.Client.Scheme())
 	})
 	return err
+}
+
+func (r *EmailSenderReconciler) deleteManagedSecret(ctx context.Context, sender *mailv1.EmailSender) error {
+	var secret corev1.Secret
+	key := types.NamespacedName{Namespace: sender.Namespace, Name: sender.SecretName()}
+	if err := r.Client.Get(ctx, key, &secret); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	if !metav1.IsControlledBy(&secret, sender) {
+		return nil
+	}
+	return client.IgnoreNotFound(r.Client.Delete(ctx, &secret))
 }
 
 func (r *EmailSenderReconciler) finalize(ctx context.Context, sender *mailv1.EmailSender) error {
@@ -191,6 +214,14 @@ func (r *EmailSenderReconciler) ready(sender *mailv1.EmailSender) outcome {
 	return outcome{
 		verified: condition(mailv1.ConditionDomainVerified, metav1.ConditionTrue, "Verified", "useSend verified the domain"),
 		ready:    condition(mailv1.ConditionReady, metav1.ConditionTrue, "Ready", "secret "+sender.SecretName()+" is ready"),
+		requeue:  r.ReadyRequeue,
+	}
+}
+
+func (r *EmailSenderReconciler) domainReady() outcome {
+	return outcome{
+		verified: condition(mailv1.ConditionDomainVerified, metav1.ConditionTrue, "Verified", "useSend verified the domain"),
+		ready:    condition(mailv1.ConditionReady, metav1.ConditionTrue, "DomainReady", "domain verified; no app secret requested"),
 		requeue:  r.ReadyRequeue,
 	}
 }
